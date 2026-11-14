@@ -1,16 +1,15 @@
 import random
 import sqlite3
-from pathlib import Path
 from datetime import date, timedelta
+
+from app.db import DB_FILE, ensure_data_dir
 
 # 全脚本随机序列只固定这一次，保证结果可复现
 random.seed(42)
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data"  # 按你的目录结构调整
+ensure_data_dir()
 
-DB_PATH.mkdir(parents=True, exist_ok=True)
-
-conn = sqlite3.connect(DB_PATH/"sales.db")
+conn = sqlite3.connect(DB_FILE)
 
 # 开启外键约束（需在连接后、建表前执行）
 conn.execute("PRAGMA foreign_keys = ON")

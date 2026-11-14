@@ -131,7 +131,7 @@
 | 周 | 计划产出 | 实际产出 | 数字 / 卡点 |
 | --- | --- | --- | --- |
 | 预备 | 骨架 + 路由表 | 骨架 + 路由表 + schemas + services 桩 + 两个路由 + main，全部经真 HTTP 验过（提交 `21213cd`，14 文件 806 行）；四表种子数据 customers/products/orders/order_items（提交 `9ee4f19`） | 20/30/200/401 行，7 项完整性检查全过；200 张订单全覆盖、0 孤儿行、0 单价错配；卡点=PowerShell 的 `curl` 别名吞参数、PyCharm 自动暂存导致索引存旧版、Swagger `/docs` 白屏是 CDN 被墙不是服务坏、日期分开抽年月日造出 `2-30` 这类非法日期（改用 `date + timedelta`）、`.gitignore` 无末换行导致追加粘连 |
-| 1 | CRUD 跑通 | | |
+| 1 | CRUD 跑通 | （11-14 提前开工）异步三组对照；`app/db.py` 路径集中；`repositories/customers.py` 首条真查询（limit 参数 + dict 返回） | 顺序 3.03 / gather 1.01 / 超时 0.50；改 `time.sleep` 后 3.00 / 3.00 / 1.00 且超时不再抛错；`with sqlite3.connect` 不关连接（改 `closing`）；`Row` 不能被 Pydantic/json 序列化；卡点=PyCharm 自动暂存造成 AM 态、`python tools/seed_db.py` 报 ModuleNotFoundError（要用 `python -m tools.seed_db`） |
 | 2 | service 重写 | | |
 | 3 | 异常 + 日志 | | |
 | 4 | 最小图 | | |
@@ -152,5 +152,5 @@
 - [x] 建独立仓库 `text2sql-agent`（不塞进 Aierokuit），`git init`
 - [x] 画路由表：资源 × 方法 × 路径
 - [x] 建分层目录：`api/ services/ repositories/ schemas/ core/`，只让 `/health` 跑起来
-- [ ] 异步小练习：顺序 vs `gather` 的耗时对比 + `wait_for` 超时（挪到 11-16）
+- [x] 异步小练习：顺序 vs `gather` 的耗时对比 + `wait_for` 超时（11-14 完成）
 - [x] Pydantic 小练习：一个请求模型 + 一个响应模型，看 422 报文
