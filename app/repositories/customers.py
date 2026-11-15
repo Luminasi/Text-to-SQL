@@ -4,6 +4,7 @@ from contextlib import closing
 from app.db import DB_FILE
 
 
+
 def list_customers(limit:int):
     with closing(sqlite3.connect(DB_FILE)) as conn:
         conn.row_factory = sqlite3.Row
@@ -12,5 +13,5 @@ def list_customers(limit:int):
         return [dict(row) for row in cur.fetchall()]
 
 if __name__ == '__main__':
-    for customer in list_customers(3):
+    for customer in list_customers(50):
         print(customer["customer_id"], customer["name"], customer["city"], customer["signup_date"])
