@@ -10,3 +10,8 @@ class CustomerResponse(BaseModel):
     name: str = Field(description="客户姓名")
     city: str = Field(description="所在城市")
     signup_date: str = Field(description="注册日期")
+
+class CustomerCreate(BaseModel):
+    name: str = Field(min_length=1,  description="客户姓名")
+    city: str = Field(description="所在城市")
+    signup_date: str = Field(description="注册日期")
