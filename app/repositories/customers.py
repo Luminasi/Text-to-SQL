@@ -23,5 +23,21 @@ def create_customer(name, city, signup_date):
         cur.execute("SELECT customer_id, name, city, signup_date FROM customers WHERE customer_id = ?", (cur.lastrowid,))
         return dict(cur.fetchone())
 
+def delete_customer (customer_id:int) -> int:
+    with closing(sqlite3.connect(DB_FILE)) as conn:
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
+        cur.execute("DELETE FROM customers WHERE customer_id = ?", (customer_id,))
+        conn.commit()
+        return cur.rowcount
+
+def update_customer(customer_id:int, name:str, city:str, signup_date:str) -> int:
+    with closing(sqlite3.connect(DB_FILE)) as conn:
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
+        cur.execute("UPDATE customers SET name = ?, city = ?, signup_date = ? WHERE customer_id = ?", (name, city, signup_date, customer_id))
+        conn.commit()
+        return cur.rowcount
+
 if __name__ == '__main__':
-    print(create_customer("张三", "北京", "2023-01-01"))
+    print(delete_customer(90))
