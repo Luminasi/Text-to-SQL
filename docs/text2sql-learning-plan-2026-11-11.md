@@ -35,7 +35,7 @@
 - 分层：`api/routes/` 只做参数校验与调用；`services/` 业务；`repositories/` 数据访问；`Depends` 统一管理 session 与配置
 - **不允许**在路由函数里写 SQL 或调 LLM
 
-产出：分层的 CRUD 服务 → 把 Aierokuit 记忆模块抽成独立 service 重写 → 统一异常 + 结构化日志 + pydantic-settings。
+产出：分层的 CRUD 服务 → 把 Aierokuit 的会话历史模块（`memory.py` 原文层，不含 facts / 摘要）抽成独立 service 重写 → 统一异常 + 结构化日志 + pydantic-settings。
 
 ### 阶段二 · LangGraph + 五节点闭环（第 4–8 周）
 
@@ -70,11 +70,11 @@
 | --- | --- | --- | --- | --- |
 | 预备 | 11-11 ~ 11-15 | 建仓、分层目录、路由表；异步/Pydantic 预习 | 骨架能起、`/health` 200 | 今天开始 |
 | 1 | 11-16 ~ 11-22 | 异步 + Pydantic + 分层 CRUD | CRUD 跑通，路由零 SQL | |
-| 2 | 11-23 ~ 11-29 | 记忆模块抽成独立 service 重写 | 接口不变的 service + 回归 | 面试素材① |
+| 2 | 11-23 ~ 11-29 | 会话历史 service 重写（原 `memory.py` 原文层，不含 facts / 摘要） | 接口不变的 service + 回归 | 面试素材① |
 | 3 | 11-30 ~ 12-06 | 统一异常 + 结构化日志 + pydantic-settings | 统一错误结构、request_id | |
 | 4 | 12-07 ~ 12-13 | LangGraph 三节点图 | 能跑的图 + reducer 笔记 | **最易卡** |
 | 5 | 12-14 ~ 12-20 | 五节点①：改写 / 检索 / 生成 | 端到端出 SQL | |
-| 6 | 12-21 ~ 12-27 | 五节点②：沙盒 / Guard / 反思重试 | 闭环转起来 | **红线 1** |
+| 6 | 12-21 ~ 12-27 | 五节点②：沙盒 / Guard / 反思重试 | 闭环转起来 | **红线 1**；余量接多轮追问 |
 | 7 | 12-28 ~ 01-03 | 真实业务库 + Schema 灌库 | 真库可用 | 元旦轻 |
 | 8 ⚠️ | 01-04 ~ 01-10 | 期末周：只搭 compose 骨架 | `compose up` 能起 | 降级 |
 | 9 ⚠️ | 01-11 ~ 01-17 | 期末周：评估集题目 + 标准 SQL | 评估集 v1 | 降级 |
@@ -119,7 +119,7 @@
 
 | 已有资产 | 用在哪 |
 | --- | --- |
-| Aierokuit 记忆模块 | 第 2 周抽成独立 service；第 8 周加“会话记忆”支持追问 |
+| Aierokuit 会话历史模块（`runtime/memory/memory.py`） | 第 2 周抽成独立 service；多轮追问在第 6 周闭环后用 LangGraph checkpointer 接，赶不及顺延到第 9 周降级周 |
 | RAG 经验（清洗 / Rerank / RRF） | Schema 检索；效果不够时加“向量 + 表名关键词”混合召回 |
 | 30s 超时 + 异常处理 | LangGraph 节点级超时（`asyncio.wait_for`） |
 | Docker（11-11 已实操） | 第 8 周 compose、第 12 周部署 |
