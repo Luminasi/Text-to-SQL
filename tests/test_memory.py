@@ -2,6 +2,7 @@ import pytest
 
 import app.db as db
 import app.repositories.memory as repo
+from app.core.exceptions import AppError
 from app.services.memory import Memory
 
 
@@ -53,12 +54,14 @@ def test_overflow_keeps_tail(tmp_path, monkeypatch):
     assert [r["content"] for r in records] == ["u3", "a3"]
 
 
-# 测试目标：strip 后为空的 user 或 assistant 应该直接抛 ValueError，不写入任何东西
+# 测试目标：strip 后为空的 user 或 assistant 应该直接抛 AppError（EMPTY_MESSAGE），不写入任何东西
 def test_blank_input_rejected(isolated_memory):
-    with pytest.raises(ValueError):
+    with pytest.raises(AppError) as e1:
         isolated_memory.add_exchange("   ", "在。")
-    with pytest.raises(ValueError):
+    assert e1.value.code == "EMPTY_MESSAGE"
+    with pytest.raises(AppError) as e2:
         isolated_memory.add_exchange("你好", "  ")
+    assert e2.value.code == "EMPTY_MESSAGE"
     assert isolated_memory.get_all() == []
 
 # 测试目标：get_recent 在边界输入下的行为

@@ -1,5 +1,6 @@
 from app.repositories.memory import read_messages as READ, write_messages as WRITE
 from datetime import datetime
+from app.core.exceptions import AppError
 
 MAX_RECORDS = 100
 KEEP_RECORDS = 20
@@ -17,7 +18,7 @@ class Memory:
         user = user.strip()
         assistant = assistant.strip()
         if not user or not assistant:
-            raise ValueError("user 和 assistant 不能为空")
+            raise AppError(code="EMPTY_MESSAGE", message="user 和 assistant 不能为空", status_code=422)
         records = READ()
         for i in range(len(records) - 1):
             a, b = records[i], records[i + 1]
