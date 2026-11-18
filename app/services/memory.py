@@ -1,9 +1,10 @@
 from app.repositories.memory import read_messages as READ, write_messages as WRITE
 from datetime import datetime
+from app.core.config import settings
 from app.core.exceptions import AppError
 
-MAX_RECORDS = 100
-KEEP_RECORDS = 20
+MAX_RECORDS = settings.max_records
+KEEP_RECORDS = settings.keep_records
 
 class Memory:
     def get_all(self) -> list[dict]:

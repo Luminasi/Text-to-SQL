@@ -13,7 +13,10 @@ from app.core.errors import (
     http_error_handler,
     unhandled_error_handler,
 )
+from app.core.config import settings
+from app.core.logging import setup_logging
 
+setup_logging(settings.log_level)
 
 app = FastAPI(title="Text-to-SQL")
 app.include_router(query.router)

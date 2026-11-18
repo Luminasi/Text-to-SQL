@@ -157,7 +157,7 @@
 | 预备 | 骨架 + 路由表 | 骨架 + 路由表 + schemas + services 桩 + 两个路由 + main，全部经真 HTTP 验过（提交 `21213cd`，14 文件 806 行）；四表种子数据 customers/products/orders/order_items（提交 `9ee4f19`） | 20/30/200/401 行，7 项完整性检查全过；200 张订单全覆盖、0 孤儿行、0 单价错配；卡点=PowerShell 的 `curl` 别名吞参数、PyCharm 自动暂存导致索引存旧版、Swagger `/docs` 白屏是 CDN 被墙不是服务坏、日期分开抽年月日造出 `2-30` 这类非法日期（改用 `date + timedelta`）、`.gitignore` 无末换行导致追加粘连 |
 | 1 | CRUD 跑通 | （11-14 提前开工）异步三组对照；`app/db.py` 路径集中；`repositories/customers.py` 首条真查询（limit 参数 + dict 返回，`975bf8e`）；11-15 补齐 CRUD 四条路由，全部 route→service→repository 三层：GET（`6bacfce`）、POST 201 + 回查（`c6c411d`）、DELETE/PUT 用 rowcount 判 404（`d2e3221`） | 顺序 3.03 / gather 1.01 / 超时 0.50；改 `time.sleep` 后 3.00 / 3.00 / 1.00 且超时不再抛错；curl 实测 GET 200（limit=3 回 3 条、limit=50 截到 20、limit=0 返 422）、POST 201 带新 id、DELETE 204→404、PUT 204→404；分层自检双向过：SQL/connect 只在 `repositories/`（services 唯一命中是 text2sql 桩返回的字符串）、`HTTPException` 只在 `routes/`、repositories 无业务判断；表回到 20 行基线。卡点=`with sqlite3.connect` 不关连接（改 `closing`）、`Row` 不能被 Pydantic/json 序列化、`closing` 不 commit（写操作要显式提交）、`Depends()` 漏写时 BaseModel 参数变请求体（GET 报 422 `loc:['body']`）、`response_model` 单对象配列表=500、service 同名 import 再 def=递归、新连接 `lastrowid` 为 `None` 不能当 max id、PyCharm 自动暂存造成 AM 态、`python tools/seed_db.py` 报 ModuleNotFoundError（要用 `python -m tools.seed_db`） |
 | 2 | service 重写 | 会话历史三层 + `/memory` 三接口（`06d2e76`）；计划改名（`bcfd5c7`）；手写 5 条单测（`333a817`） | 5 条全绿；变异验证：去掉去重 / 空值守卫各被 1 条测试抓住；`keep` 公式改错一开始漏网（`max=2` 时 keep==max），改 `max=6` 后能抓住；真实 `data/memory.json` 全程未被测试写入。卡点=模块常量不在 `self` 查找链、`self.MAX_RECORDS` 大小写、pytest 顶层代码导致采集失败、隔离要同时换 `DATA_DIR` 与 `MEMORY_FILE` |
-| 3 | 异常 + 日志 + settings | | |
+| 3 | 异常 + 日志 + settings | `request_id` 中间件 + 四个全局异常处理器（`fc72ff5`）；JSON 结构化日志（`app/core/logging.py` + 中间件 `_log_request`）；pydantic-settings（`app/core/config.py` / `.env.example`） | 11 条测试全绿；404 / 422 / 500 三类响应外壳统一，body 的 `request_id` 与 `X-Request-ID` 一致；`APP_MAX_RECORDS=7` 流到业务常量、`=abc` 启动即 ValidationError；`APP_LOG_LEVEL=WARNING` 后 INFO 日志消失、只剩 JSON 行。卡点=中间件是包裹不是并行、未捕获异常走 FastAPI 外层 ServerErrorMiddleware 不带 id（要靠四个 handler 兜）、`uvicorn.error` 冒泡导致每行日志打两遍（`propagate=False` 修）、`basicConfig` 不加 `force=True` 会被 uvicorn 配置覆盖 |
 | 4 | 最小图 | | |
 | 5 | 端到端出 SQL | | |
 | 6 | 闭环 | | |
@@ -195,6 +195,7 @@
 | 超时 | 3 s | 5 s（`asyncio.wait_for`） |
 | 重试 | 不重试 | 仅连接类错误重试 1 次 |
 | 幂等 | 天然幂等 | 只读天然幂等 |
+| Schema 时效 | 每次实时读 `information_schema`，附 DDL 版本指纹；不缓存旧快照 | 执行前按当前 Schema 校验列名，指纹变了就丢弃旧结果与旧缓存 |
 | 错误返回 | 统一错误结构 | 语法错误 / 拦截原因 / 超时，各带 code |
 | 日志 | 调用耗时、表名 | 调用耗时、是否被拦截、行数 |
 
@@ -220,6 +221,8 @@
 
 指标：首轮 EX、重试后 EX、任务完成率、工具调用成功率、p50/p95、Token 成本、SQL 拦截率、badcase 分类占比。
 
+**Schema 漂移（横切场景）**：企业库会改表。每次 DDL 后全量重跑评估，单独记“改表前 / 改表后”的 EX 差；`错误 Schema` 一类至少 1 条写成“列被改名后旧 SQL 失效”。
+
 ### 8.4 可靠性清单（第 6 周验收）
 
 - [ ] AST 解析（`sqlglot` 或 `sqlparse`），不是字符串判断
@@ -229,3 +232,4 @@
 - [ ] 查询超时 + 返回行数上限
 - [ ] 独立测试数据库（不与演示库混用）
 - [ ] 统一错误结构（`code` / `message` / `request_id`）
+- [ ] Schema 变更：DDL 指纹 + 检索索引重建 + 执行报错回填重试
