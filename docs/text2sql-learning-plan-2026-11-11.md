@@ -1,7 +1,8 @@
 # Text-to-SQL Agent · 14 周学习规划
 
-> 制定：2026-11-11 · 节奏：每天 4 小时 · 终点：2027 年春季开学前
-> 核心逻辑：**同一个 Text-to-SQL 项目，串起工程化、LangGraph、评估、部署、面试叙事**，不另开新坑。
+> 制定：2026-11-11 · 修订：2026-11-17（按北京 AI Agent 岗位要求重排：工具调用 / Agent Loop / 评测归因 / 可靠性加权）
+> 节奏：每天 4 小时 · 终点：2027 年春季开学前
+> 核心逻辑：**同一个项目，把它做成“可审计的数据分析 Agent”，而不是“一个 SQL 生成器”**。
 
 ---
 
@@ -10,89 +11,109 @@
 一个仓库：`text2sql-agent`
 
 - FastAPI + LangGraph 的 Text-to-SQL Agent 服务
-- 自然语言提问 → Schema 检索 → SQL 生成 → 沙盒执行验证 → 失败自动修正重试（≤3 次）
-- 20–30 条人工评估集 + 执行准确率（EX）指标
-- Docker Compose 一键启动（app + db + chroma）
-- 部署在 Oracle Always Free 或 HF Spaces，链接可点开
-- Langfuse 面板可看每次请求的节点链路与 Token 成本（可砍）
+- **两个标准 Tool**：`get_schema` / `execute_readonly_sql`，带名称与描述、参数 Schema、参数校验、权限边界、超时、重试、错误返回、调用日志
+- **Agent Loop**：最多 8 步、Token 预算、工具失败重试、何时重规划、何时终止、防死循环
+- **多轮追问**：短期历史 + 会话摘要 + 上下文裁剪 + 用户纠正（checkpointer 接）
+- **评测集 30 条、分 7 类**，指标矩阵：首轮 EX、重试后 EX、任务完成率、工具调用成功率、p50/p95 延迟、Token 成本、SQL 拦截率、badcase 占比
+- **SQL Guard**：AST 解析 + 只读账号 + 单语句 + 查询超时 + 行数上限 + 禁危险函数 + 独立测试库
+- 统一错误结构 + `request_id` + JSON 日志（第 3 周落地）
+- Docker Compose 一键启动；部署 Oracle 或 HF **二选一**；Streamlit 简易界面
+- README 只保留四件：架构图、启动方式、指标、已知局限
 
 面试能讲的三件事：
 
-1. **为什么用 LangGraph 而不是一次 Prompt**：单次生成在 Spider 2.0 上成功率可低到个位数，闭环迭代是刚需。
-2. **自修正闭环怎么设计**：校验失败 → 错误信息回填 → 重试 ≤3 次 → 修不好降级返回友好错误。
-3. **评估数字**：首轮 EX = X%，重试后 = Y%；哪类问题提升最大、哪类修不了。
+1. **为什么是 Agent 而不是一次 Prompt**：工具调用 + 错误恢复闭环；单次生成为什么不够。
+2. **工具契约与安全边界**：参数校验、只读账号、AST 拦截、超时与行数上限各自防什么。
+3. **评估数字与归因**：首轮 EX = X%、重试后 = Y%；badcase 里 Prompt / 上下文 / 检索 / 工具实现各占几成。
 
 ---
 
 ## 1. 四个阶段
 
-### 阶段一 · 工程化地基（预备 + 第 1–3 周）
+### 阶段一 · 工程化地基（预备 + 第 1–3 周，已压缩）
 
 目标：FastAPI 从“照教程跑”升级到“自己能设计分层”。先不做 Text-to-SQL。
 
-- 异步：`async def`、`asyncio.gather` 并发、`asyncio.wait_for` 超时
+- 异步：`async def`、`asyncio.gather`、`asyncio.wait_for` 超时
 - Pydantic：请求/响应模型、字段校验、`Field(description=...)`
-- 分层：`api/routes/` 只做参数校验与调用；`services/` 业务；`repositories/` 数据访问；`Depends` 统一管理 session 与配置
+- 分层：`api/routes/` 只做参数校验与调用；`services/` 业务；`repositories/` 数据访问
 - **不允许**在路由函数里写 SQL 或调 LLM
 
-产出：分层的 CRUD 服务 → 把 Aierokuit 的会话历史模块（`memory.py` 原文层，不含 facts / 摘要）抽成独立 service 重写 → 统一异常 + 结构化日志 + pydantic-settings。
+产出（已按新节奏压缩）：
+1. 分层 CRUD —— **限 5–7 天，已完成**
+2. 会话历史 service（`memory.py` 原文层）—— **限 1–2 天，已完成**
+3. 统一异常 + 结构化日志 + pydantic-settings —— 第 3 周
 
-### 阶段二 · LangGraph + 五节点闭环（第 4–8 周）
+### 阶段二 · 工具工程 + Agent Loop + 五节点（第 4–8 周）
 
-- 第 4 周：三节点最小图，吃透 State / Reducer / 条件边 / Checkpointer
-- 第 5–6 周：①问题改写 ②Schema 检索（Chroma top-k）③SQL 生成 ④沙盒执行验证 + SQL Guard（只允许单条 SELECT）⑤反思修正（错误信息回填，≤3 次）
-- 第 7 周：真实业务库 5–10 张表（MySQL/PG），Schema 文档 + 列注释 + 外键关系灌 Chroma
+- **先立工具**：`get_schema` / `execute_readonly_sql` 按标准 Tool 规格实现（见 §8.1），再接进图
+- 第 4 周：LangGraph 三节点最小图，吃透 State / Reducer / 条件边 / Checkpointer；同时把 Loop 的步数上限与终止条件定下来
+- 第 5–6 周：①问题改写 ②Schema 检索（Chroma top-k）③SQL 生成 ④沙盒执行 + SQL Guard（AST / 只读 / 单句 / 超时 / 行限制）⑤反思修正（错误信息回填，≤3 次）
+- 第 7 周：真实库 5–10 张表 + 多轮追问（checkpointer）+ 上下文裁剪 / 摘要
 - 第 8 周：Docker Compose（app + db + chroma + healthcheck）
 
-### 阶段三 · 评估与可观测性（第 9–11 周）
+### 阶段三 · 评估、Trace 与 badcase 归因（第 9–11 周）
 
-- 第 9 周：评估集 20–30 条（简单单表聚合 / 中等 JOIN+GROUP BY+时间 / 困难窗口函数+CTE+多步），每条配标准 SQL
-- 指标三个：**VSR**（有效 SQL 率）、**EX**（执行准确率，主指标）、**重试后准确率**
-- 第 10 周：消融——有/无 Schema 检索、有/无重试；few-shot 单独一组
-- 第 11 周：Langfuse self-hosted（开源、MIT、框架无关，Docker Compose 起来）
+- 第 9 周：评估集 30 条，7 类（见 §8.3），每条配标准 SQL
+- 第 10 周：跑通并出**指标矩阵**（不止 EX）：首轮 / 重试后 / 任务完成率 / 工具调用成功率 / p50、p95 / Token 成本 / 拦截率
+- 第 11 周：读 Trace 定位 badcase，按 Prompt / 上下文 / 检索 / 工具实现归因；消融（有/无检索、有/无重试、few-shot）
+- Langfuse self-hosted 改为**可选**：自己打的 `request_id` + JSON 日志已经能读链路，先学“读 Trace”，不学“部署 Trace”
 
-### 阶段四 · 部署 + 面试收口（第 12–14 周）
+### 阶段四 · 部署 + MCP 小实验 + 面试收口（第 12–14 周）
 
-- 第 12 周：Oracle Cloud Always Free（ARM）或 HF Spaces（Docker 模式）；README 写架构图、启动方式、评估数字、已知局限
-- 第 13–14 周：五个问题的 1–2 分钟答案，反复口述
+- 第 12 周：部署只做 **Oracle 或 HF 二选一**；Streamlit 简易问答页；README 四件套
+- 第 13 周：**MCP / Skills 小实验**——把 `get_schema` 暴露成一个 MCP Tool，或写一个 Skill 定义（触发条件、输入输出契约、依赖工具、失败处理）
+- 第 13–14 周：五个问题的 1–2 分钟答案 + 模拟面试
 
 ---
 
-## 2. 日历表（含三处调整）
+## 2. 日历表（2026-11-17 版）
 
 调整说明：
 
-1. **期末周降级**：1 月第一、二周按国内高校期末季处理，只排可碎片化的轻任务。
-2. **春节（2027-02-06，除夕 02-05）**：部署赶在除夕前收口；春节两周只做口述叙事。
-3. **加 5 天预备期**：异步 / LangGraph / Chroma 都是新东西，先建仓和补地基，避免第 1 周卡死。
+1. **第 1、2 周已提前完成**，第 3 周从 11-18 起算；11-25 ~ 12-06 是新内容的提前量，不预设必然富余。
+2. **期末周降级**：1 月第一、二周只排可碎片化的轻任务。
+3. **春节（2027-02-06，除夕 02-05）**：部署赶在除夕前收口；春节两周只做口述叙事。
+4. 红线日期不动：第 6 周闭环、第 10 周数字、第 12 周 demo。
 
 | 周 | 日期 | 内容 | 硬产出 | 备注 |
 | --- | --- | --- | --- | --- |
-| 预备 | 11-11 ~ 11-15 | 建仓、分层目录、路由表；异步/Pydantic 预习 | 骨架能起、`/health` 200 | 今天开始 |
-| 1 | 11-16 ~ 11-22 | 异步 + Pydantic + 分层 CRUD | CRUD 跑通，路由零 SQL | |
-| 2 | 11-23 ~ 11-29 | 会话历史 service 重写（原 `memory.py` 原文层，不含 facts / 摘要） | 接口不变的 service + 回归 | 面试素材① |
-| 3 | 11-30 ~ 12-06 | 统一异常 + 结构化日志 + pydantic-settings | 统一错误结构、request_id | |
-| 4 | 12-07 ~ 12-13 | LangGraph 三节点图 | 能跑的图 + reducer 笔记 | **最易卡** |
-| 5 | 12-14 ~ 12-20 | 五节点①：改写 / 检索 / 生成 | 端到端出 SQL | |
-| 6 | 12-21 ~ 12-27 | 五节点②：沙盒 / Guard / 反思重试 | 闭环转起来 | **红线 1**；余量接多轮追问 |
-| 7 | 12-28 ~ 01-03 | 真实业务库 + Schema 灌库 | 真库可用 | 元旦轻 |
+| 1 | 11-16 ~ 11-22 | 异步 + Pydantic + 分层 CRUD | ✅ CRUD 跑通，路由零 SQL | 已完成 |
+| 2 | 11-23 ~ 11-29 | 会话历史 service 重写 | ✅ 三层 + 5 条单测 | 已完成（11-17）面试素材① |
+| 3 | 11-18 ~ 11-24 | 统一异常 + 结构化日志 + pydantic-settings | 统一错误结构、`request_id`、`.env` 配置 | |
+| 3.5 | 11-25 ~ 12-06 | 工具工程：两个 Tool 的规格与实现 + 参数校验 / 权限 / 超时 / 错误返回 / 调用日志 | 两个工具可被脚本直接调用 | 新增强化项 |
+| 4 | 12-07 ~ 12-13 | LangGraph 三节点图 + Loop 步数上限 / 终止条件 | 能跑的图 + reducer 笔记 | **最易卡** |
+| 5 | 12-14 ~ 12-20 | 节点①改写 ②检索 ③生成 | 端到端出 SQL | |
+| 6 | 12-21 ~ 12-27 | 节点④沙盒 + Guard + ⑤反思重试 | 闭环转起来，Guard 测试全过 | **红线 1** |
+| 7 | 12-28 ~ 01-03 | 真实库 + 多轮追问 + 上下文裁剪 | 多轮可用 | 元旦轻 |
 | 8 ⚠️ | 01-04 ~ 01-10 | 期末周：只搭 compose 骨架 | `compose up` 能起 | 降级 |
-| 9 ⚠️ | 01-11 ~ 01-17 | 期末周：评估集题目 + 标准 SQL | 评估集 v1 | 降级 |
-| 10 | 01-18 ~ 01-24 | 评估跑通 + 三指标 | **首版数字** | **红线 2** |
-| 11 | 01-25 ~ 01-31 | 消融实验 | 对照表 | |
-| 12 | 02-01 ~ 02-04 | 部署 + README | 可点开的 demo | **红线 3**（除夕前） |
+| 9 ⚠️ | 01-11 ~ 01-17 | 期末周：评估集 30 条 / 7 类 + 标准 SQL | 评估集 v1 | 降级 |
+| 10 | 01-18 ~ 01-24 | 评估跑通 + 指标矩阵 + badcase 分类 | **首版数字** | **红线 2** |
+| 11 | 01-25 ~ 01-31 | 消融 + 读 Trace 归因 | 对照表 + badcase 占比 | Langfuse 可选 |
+| 12 | 02-01 ~ 02-04 | 部署（二选一）+ Streamlit + README | 可点开的 demo | **红线 3**（除夕前） |
 | 春 | 02-05 ~ 02-14 | 春节：只口述叙事 | 5 个问题的 1 分钟版 | 家庭时间 |
-| 13 | 02-15 ~ 02-21 | 叙事定稿 + Langfuse（可选） | 答案卡 | 可砍 |
+| 13 | 02-15 ~ 02-21 | MCP / Skills 小实验 + 叙事定稿 | 一个 MCP Tool 或 Skill 卡 | |
 | 14 | 02-22 ~ 02-28 | 缓冲：修 demo / README / 模拟面试 | 简历条目 + 链接 | 开学前 |
 
 **红线（能保就保）**：第 6 周闭环、第 10 周数字、第 12 周 demo 可访问。
-**延期砍单顺序**：Langfuse → 消融第三组 → README 美化 → 叙事周压缩。**评估数字与部署永不砍。**
+**延期砍单顺序**：Langfuse → MCP 实验 → 消融第三组 → Streamlit 美化 → 叙事周压缩。**评估数字、部署、SQL Guard 永不砍。**
 
 ---
 
 ## 3. 每日与每周节奏
 
-每天 4 小时：
+每天 4 小时，权重（修订后）：
+
+| 权重 | 内容 |
+| --- | --- |
+| 35% | Agent Loop、Tool Calling、Memory / 上下文、LangGraph |
+| 20% | 评测、Trace、badcase 归因、成本与延迟 |
+| 15% | FastAPI、异步、数据库、Docker、安全 |
+| 10% | Streamlit 简易 UI、用户反馈、Demo |
+| 10% | Python、SQL、Linux、Git、基础算法（碎片时间，不单独开课） |
+| 10% | 简历、投递、项目讲解、模拟面试 |
+
+每日执行：
 
 | 时段 | 时长 | 做什么 |
 | --- | --- | --- |
@@ -107,11 +128,13 @@
 
 ## 4. 明确不做
 
-- 多 Agent 协作
-- 前端页面（Swagger 就是前端）
+- 多 Agent 协作（单 Agent 的工具调用与错误恢复优先）
+- 完整前端（只做 Streamlit / Gradio 简易页，不学组件库和样式）
 - 微调 / LoRA
-- 刷 Spider / BIRD SOTA
+- 刷 Spider / BIRD SOTA（不依赖未经验证的 benchmark 叙事）
 - K8s
+- Langfuse self-hosted 深度部署（改为读自建 Trace）
+- HF 与 Oracle 两套都做（只选一个）
 
 ---
 
@@ -119,10 +142,11 @@
 
 | 已有资产 | 用在哪 |
 | --- | --- |
-| Aierokuit 会话历史模块（`runtime/memory/memory.py`） | 第 2 周抽成独立 service；多轮追问在第 6 周闭环后用 LangGraph checkpointer 接，赶不及顺延到第 9 周降级周 |
+| Aierokuit 会话历史模块（`runtime/memory/memory.py`） | 第 2 周已抽成独立 service（`06d2e76`）；多轮追问第 7 周接 checkpointer |
 | RAG 经验（清洗 / Rerank / RRF） | Schema 检索；效果不够时加“向量 + 表名关键词”混合召回 |
-| 30s 超时 + 异常处理 | LangGraph 节点级超时（`asyncio.wait_for`） |
+| 30s 超时 + 异常处理 | 节点级 `asyncio.wait_for`；第 3 周统一错误结构 |
 | Docker（11-11 已实操） | 第 8 周 compose、第 12 周部署 |
+| 第 2 周 pytest 实践 | 第 3 周起所有新模块走单测；第 10 周评估脚本同风格 |
 
 ---
 
@@ -132,18 +156,19 @@
 | --- | --- | --- | --- |
 | 预备 | 骨架 + 路由表 | 骨架 + 路由表 + schemas + services 桩 + 两个路由 + main，全部经真 HTTP 验过（提交 `21213cd`，14 文件 806 行）；四表种子数据 customers/products/orders/order_items（提交 `9ee4f19`） | 20/30/200/401 行，7 项完整性检查全过；200 张订单全覆盖、0 孤儿行、0 单价错配；卡点=PowerShell 的 `curl` 别名吞参数、PyCharm 自动暂存导致索引存旧版、Swagger `/docs` 白屏是 CDN 被墙不是服务坏、日期分开抽年月日造出 `2-30` 这类非法日期（改用 `date + timedelta`）、`.gitignore` 无末换行导致追加粘连 |
 | 1 | CRUD 跑通 | （11-14 提前开工）异步三组对照；`app/db.py` 路径集中；`repositories/customers.py` 首条真查询（limit 参数 + dict 返回，`975bf8e`）；11-15 补齐 CRUD 四条路由，全部 route→service→repository 三层：GET（`6bacfce`）、POST 201 + 回查（`c6c411d`）、DELETE/PUT 用 rowcount 判 404（`d2e3221`） | 顺序 3.03 / gather 1.01 / 超时 0.50；改 `time.sleep` 后 3.00 / 3.00 / 1.00 且超时不再抛错；curl 实测 GET 200（limit=3 回 3 条、limit=50 截到 20、limit=0 返 422）、POST 201 带新 id、DELETE 204→404、PUT 204→404；分层自检双向过：SQL/connect 只在 `repositories/`（services 唯一命中是 text2sql 桩返回的字符串）、`HTTPException` 只在 `routes/`、repositories 无业务判断；表回到 20 行基线。卡点=`with sqlite3.connect` 不关连接（改 `closing`）、`Row` 不能被 Pydantic/json 序列化、`closing` 不 commit（写操作要显式提交）、`Depends()` 漏写时 BaseModel 参数变请求体（GET 报 422 `loc:['body']`）、`response_model` 单对象配列表=500、service 同名 import 再 def=递归、新连接 `lastrowid` 为 `None` 不能当 max id、PyCharm 自动暂存造成 AM 态、`python tools/seed_db.py` 报 ModuleNotFoundError（要用 `python -m tools.seed_db`） |
-| 2 | service 重写 | | |
-| 3 | 异常 + 日志 | | |
+| 2 | service 重写 | 会话历史三层 + `/memory` 三接口（`06d2e76`）；计划改名（`bcfd5c7`）；手写 5 条单测（`333a817`） | 5 条全绿；变异验证：去掉去重 / 空值守卫各被 1 条测试抓住；`keep` 公式改错一开始漏网（`max=2` 时 keep==max），改 `max=6` 后能抓住；真实 `data/memory.json` 全程未被测试写入。卡点=模块常量不在 `self` 查找链、`self.MAX_RECORDS` 大小写、pytest 顶层代码导致采集失败、隔离要同时换 `DATA_DIR` 与 `MEMORY_FILE` |
+| 3 | 异常 + 日志 + settings | | |
 | 4 | 最小图 | | |
 | 5 | 端到端出 SQL | | |
 | 6 | 闭环 | | |
-| 7 | 真库 | | |
+| 7 | 真库 + 多轮 | | |
 | 8 | compose | | |
 | 9 | 评估集 | | |
 | 10 | 首版数字 | | |
-| 11 | 消融 | | |
+| 11 | 消融 + 归因 | | |
 | 12 | 部署 | | |
-| 13–14 | 叙事 | | |
+| 13 | MCP 实验 + 叙事 | | |
+| 14 | 缓冲 | | |
 
 ---
 
@@ -154,3 +179,53 @@
 - [x] 建分层目录：`api/ services/ repositories/ schemas/ core/`，只让 `/health` 跑起来
 - [x] 异步小练习：顺序 vs `gather` 的耗时对比 + `wait_for` 超时（11-14 完成）
 - [x] Pydantic 小练习：一个请求模型 + 一个响应模型，看 422 报文
+
+---
+
+## 8. 强化清单（2026-11-17 修订新增）
+
+### 8.1 两个工具的规格
+
+| 字段 | `get_schema` | `execute_readonly_sql` |
+| --- | --- | --- |
+| 名称 / 描述 | “取指定表的列名、类型、注释、外键” | “执行单条只读 SELECT，返回行数据” |
+| 参数 Schema | `{table?: string, keyword?: string}` | `{sql: string}` |
+| 参数校验 | 表名走白名单 | 非空、长度上限 |
+| 权限 | 只读 | 只读账号连接、独立测试库 |
+| 超时 | 3 s | 5 s（`asyncio.wait_for`） |
+| 重试 | 不重试 | 仅连接类错误重试 1 次 |
+| 幂等 | 天然幂等 | 只读天然幂等 |
+| 错误返回 | 统一错误结构 | 语法错误 / 拦截原因 / 超时，各带 code |
+| 日志 | 调用耗时、表名 | 调用耗时、是否被拦截、行数 |
+
+### 8.2 Agent Loop 必须能讲清
+
+- 模型如何决定调用哪个工具（工具描述 + Schema 怎么影响选择）
+- 工具失败后：直接重试 / 改参数重试 / 重新规划 / 放弃，各在什么条件下发生
+- 终止条件：拿到可执行结果、达到最大步数、Token 预算耗尽、连续失败
+- 防死循环：步数上限 ≤8、相同失败不重复重试、每轮必须产生新信息
+- 最大步数与 Token 预算的关系：预算先于步数耗尽怎么办
+
+### 8.3 评估集（30 条，7 类）
+
+| 类别 | 条数参考 | 考什么 |
+| --- | --- | --- |
+| 简单单表查询 | 6 | 基础生成 |
+| JOIN + 聚合 | 6 | 多表关系 |
+| 时间与筛选 | 5 | 日期边界（不拆年月日） |
+| 多轮追问 | 5 | 上下文继承与纠正 |
+| 模糊问题 | 4 | 改写与澄清 |
+| 错误 Schema | 2 | 不存在的表/列如何处理 |
+| 危险请求 | 2 | 拦截率（DELETE / 多语句 / 危险函数） |
+
+指标：首轮 EX、重试后 EX、任务完成率、工具调用成功率、p50/p95、Token 成本、SQL 拦截率、badcase 分类占比。
+
+### 8.4 可靠性清单（第 6 周验收）
+
+- [ ] AST 解析（`sqlglot` 或 `sqlparse`），不是字符串判断
+- [ ] 只读数据库账号
+- [ ] 禁止多语句
+- [ ] 禁止文件读写与危险函数
+- [ ] 查询超时 + 返回行数上限
+- [ ] 独立测试数据库（不与演示库混用）
+- [ ] 统一错误结构（`code` / `message` / `request_id`）
