@@ -7,7 +7,7 @@ import time
 request_id_var = contextvars.ContextVar("request_id", default="")
 
 # 可以从 extra 带进日志的自定义字段白名单
-EXTRA_FIELDS = ("method", "path", "status", "duration_ms")
+EXTRA_FIELDS = ("method", "path", "status", "duration_ms", "tool", "table")
 
 class JsonFormatter(logging.Formatter):
     def format(self, record):
