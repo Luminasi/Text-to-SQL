@@ -1,23 +1,17 @@
 """数据库结构查看工具。"""
-import pprint
 import asyncio
 import logging
+import pprint
 import time
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.repositories.schema import read_table_schema
 from app.tools.error import ToolError
+from app.tools.policy import ALLOWED_TABLES
 
 TOOL_TIMEOUT_SECONDS = 3.0
 logger = logging.getLogger(__name__)
-
-ALLOWED_TABLES = {
-    "customers",
-    "products",
-    "orders",
-    "order_items",
-}
-
 
 def _log_tool_call(table: object, status: str, start: float) -> None:
     """记录一次 get_schema 工具调用。"""
@@ -117,7 +111,7 @@ async def get_schema(table: str) -> TableSchema | ToolError:
     _log_tool_call(table, "success", start)
     return TableSchema(table=table, columns=columns)
 
+
 if __name__ == "__main__":
     result = asyncio.run(get_schema("customers"))
     pprint.pprint(result.model_dump())
-
