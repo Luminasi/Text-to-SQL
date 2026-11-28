@@ -1,11 +1,16 @@
 # HANDOFF · Text-to-SQL Agent 项目交接
 
-> 更新：2026-11-24 · 覆盖范围：第 1–3 周工程基础、两个 Tool、手写 Agent Loop（已完成主体）
-> 接手前先读：`docs/text2sql-learning-plan-2026-11-11.md`（14 周计划 v2，含 §8 强化清单）
+> 更新：2026-11-27 · 覆盖范围：第 1–3 周工程基础、两个 Tool、手写 Agent Loop 主体（18 passed）
+> 接手前先读：`docs/text2sql-learning-plan-2026-11-11.md`（14 周计划，含 11-27 修订版日历表）
 
 ## 0.1 当前进度覆盖说明
 
-本文后面的旧版“下一步：3.5 周工具工程”已经落后于实际代码进度。两个 Tool 和手写 Agent Loop 已经完成主体，接下来应从 Agent 错误恢复、重试预算和 LangGraph 迁移继续，不要重新从写死版 `get_schema` 开始。
+两个 Tool 和手写 Agent Loop 主体已经完成（`uv run pytest -q` 为 `18 passed`）。接下来的教学主线（第 3.5b 阶段：11-27 ~ 12-06）按以下小步推进：
+1. **Loop 边界容错**：`json.loads` 异常与缺失参数统一转为 `ToolError(INVALID_ARGUMENT)`；
+2. **多 tool_calls 与相同失败去重**（相同工具 + 相同参数 + 相同错误码）；
+3. **Token 预算统计与日志统一**（替换 `print` 为结构化 `logger`）；
+4. **SQL Guard 闭环**：SQLite 只读连接（`mode=ro` + `query_only`）、单语句校验、返回行数上限；
+5. **端到端接入**：将 `run_loop` 接入 `app/services/text2sql.py` 与 `POST /queries`，并补齐单测。
 
 当前教学方式：用户以就业和面试为目标，需要中文、通俗、一步一步讲解；先解释构建思路和职责边界，再让用户自己完成一个小改动，最后检查代码。不要一次性倾倒完整实现，也不要在用户没有要求时擅自大范围重构。不要输出 `.env` 中的 API Key。
 
