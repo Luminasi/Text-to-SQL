@@ -18,7 +18,8 @@ class QueryRequest(BaseModel):
 
 
 class QueryResponse(BaseModel):
-    sql: str = Field(description="生成的 SQL 语句")
-    row_count: int = Field(description="返回的行数")
+    answer: str = Field(description="Agent 给出的最终回答")
+    sql: str | None = Field(default=None, description="生成的 SQL 语句（如有）")
+    row_count: int = Field(default=0, description="返回的行数")
     elapsed_ms: float = Field(description="查询耗时（毫秒）")
 

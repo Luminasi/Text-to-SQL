@@ -1,16 +1,20 @@
 # HANDOFF · Text-to-SQL Agent 项目交接
 
-> 更新：2026-11-27 · 覆盖范围：第 1–3 周工程基础、两个 Tool、手写 Agent Loop 主体（18 passed）
+> 更新：2026-11-28 · 覆盖范围：第 3.5b 阶段主体已完成（Loop 健壮性 + SQL Guard 闭环 + `POST /queries` 接通，`18 passed`）
 > 接手前先读：`docs/text2sql-learning-plan-2026-11-11.md`（14 周计划，含 11-27 修订版日历表）
 
 ## 0.1 当前进度覆盖说明
 
-两个 Tool 和手写 Agent Loop 主体已经完成（`uv run pytest -q` 为 `18 passed`）。接下来的教学主线（第 3.5b 阶段：11-27 ~ 12-06）按以下小步推进：
-1. **Loop 边界容错**：`json.loads` 异常与缺失参数统一转为 `ToolError(INVALID_ARGUMENT)`；
-2. **多 tool_calls 与相同失败去重**（相同工具 + 相同参数 + 相同错误码）；
-3. **Token 预算统计与日志统一**（替换 `print` 为结构化 `logger`）；
-4. **SQL Guard 闭环**：SQLite 只读连接（`mode=ro` + `query_only`）、单语句校验、返回行数上限；
-5. **端到端接入**：将 `run_loop` 接入 `app/services/text2sql.py` 与 `POST /queries`，并补齐单测。
+第 3.5b 阶段（11-27 ~ 12-06）已完成 1–5 主体改动：
+1. ✅ **Loop 边界容错**：`json.loads` 异常与缺失/非法参数统一转为 `ToolError(INVALID_ARGUMENT)`；
+2. ✅ **多 tool_calls 与相同失败去重**（`last_failed_call` 去重 + 成功清零 + `stop_reason` 延迟收尾）；
+3. ✅ **Token 预算统计与日志统一**（`MAX_TOKEN_BUDGET = 12000`，`print` 替换为 `logger`）；
+4. ✅ **SQL Guard 闭环**：SQLite 双重只读（`mode=ro` + `PRAGMA query_only = ON`）、`sqlglot.parse` 单语句与 `exp.Query` 校验（`NOT_READONLY`）、`fetchmany(max_rows)` 行数上限；
+5. ✅ **端到端接入**：`POST /queries`（`schemas/query.py` -> `services/text2sql.py` -> `agent/loop.py`）已接通并通过 `TestClient` 验证。
+
+**下次继续的第一件事**：
+- **先逐行讲解本次 `POST /queries` 的 Web 三层串接**（HTTP 请求怎么经过 Pydantic 校验、`async/await`、Service 层和 `run_loop` 流转回来），确保用户完全理解；
+- 然后补齐 Loop 与 SQL Guard 单元测试，正式收尾第 3.5b 周并进入第 4 周 LangGraph。
 
 当前教学方式：用户以就业和面试为目标，需要中文、通俗、一步一步讲解；先解释构建思路和职责边界，再让用户自己完成一个小改动，最后检查代码。不要一次性倾倒完整实现，也不要在用户没有要求时擅自大范围重构。不要输出 `.env` 中的 API Key。
 

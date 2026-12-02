@@ -60,10 +60,9 @@ def _log_sql_tool_call(
     )
 
 
-def extract_tables(sql: str) -> list[str]:
+def extract_tables(expression: exp.Expression) -> list[str]:
     """提取 SQL 中真实使用的表名，去重并保持出现顺序。"""
 
-    expression = sqlglot.parse_one(sql, read="sqlite")
     cte_names = {cte.alias for cte in getattr(expression, "ctes", [])}
 
     tables: list[str] = []
@@ -96,7 +95,19 @@ async def execute_readonly_sql(
         )
 
     try:
-        tables = extract_tables(sql)
+        expressions = [e for e in sqlglot.parse(sql, read="sqlite") if e is not None]
+
+        if len(expressions) == 0:
+            _log_sql_tool_call(tables, "invalid_sql", start)
+            return ToolError(code="INVALID_SQL", message="SQL 中未识别到有效语句")
+        if len(expressions) > 1:
+            _log_sql_tool_call(tables, "not_readonly", start)
+            return ToolError(code="NOT_READONLY", message="禁止执行多条 SQL 语句")
+        if not isinstance(expressions[0], exp.Query):
+            _log_sql_tool_call(tables, "not_readonly", start)
+            return ToolError(code="NOT_READONLY", message="只允许执行只读 SELECT 查询")
+
+        tables = extract_tables(expressions[0])
     except (sqlglot.errors.ParseError, sqlglot.errors.TokenError):
         _log_sql_tool_call(tables, "invalid_sql", start)
         return ToolError(
